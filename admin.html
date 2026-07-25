@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ULTRA ARENA - Professional Admin Panel</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore-compat.js"></script>
+
+    <script>
+        var firebaseConfig = {
+          apiKey: "AIzaSyBHBFikPz3nNL_9HQ1dQfFsB2onI4eUJok",
+          authDomain: "mkbro-9a8c5.firebaseapp.com",
+          databaseURL: "https://mkbro-9a8c5-default-rtdb.firebaseio.com",
+          projectId: "mkbro-9a8c5",
+          storageBucket: "mkbro-9a8c5.firebasestorage.app",
+          messagingSenderId: "669581879558",
+          appId: "1:669581879558:web:84edabfbc48fb78a301687",
+          measurementId: "G-X5WWWVM07W"
+        };
+
+        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+        var db = firebase.firestore();
+
+        window.addEventListener('DOMContentLoaded', function() {
+            db.collection('settings').doc('app_config').get().then(function(doc) {
+                if(doc.exists) {
+                    var data = doc.data();
+                    document.getElementById('cfg-name').value = data.appName || "ULTRA ARENA";
+                    document.getElementById('cfg-color').value = data.themeColor || "#ff4655";
+                    document.getElementById('cfg-qr').value = data.qrCodeUrl || "";
+                }
+            });
+            loadAdminDashboardStats();
+            loadWithdrawRequests();
+        });
+
+        function loadAdminDashboardStats() {
+            db.collection('users').get().then(function(snap) {
+                document.getElementById('stat-users').innerText = snap.size;
+            });
+            db.collection('tournaments').get().then(function(snap) {
+                document.getElementById('stat-tournaments').innerText = snap.size;
+            });
+            db.collection('transactions').where('type', '==', 'Deposit').get().then(function(tSnap) {
+                var totalDeposit = 0;
+                tSnap.forEach(function(doc) {
+                    totalDeposit += (doc.data().amount || 0);
+                });
+                var estimatedProfit = totalDeposit * 0.15;
+                document.getElementById('stat-today-profit').innerText = '₹ ' + (estimatedProfit * 0.3).toFixed(2);
+                document.getElementById('stat-total-profit').innerText = '₹ ' + estimatedProfit.toFixed(2);
+            });
+        }
+
+        function loadWithdrawRequests() {
+            var container = document.getElementById('withdraw-requests-container');
+            if(!container) return;
+            container.innerHTML = 'Loading requests...';
+
+            db.collection('transactions').where('type', '==', 'Withdrawal').where('status', '==', 'Pending').get().then(function(snap) {
+                container.innerHTML = '';
+                if(snap.empty) {
+                    container.innerHTML = '<div style="color:#a09cb0; font-size:0.85rem;">No pending withdrawal requests.</div>';
+                    return;
+                }
+                snap.forEach(function(doc) {
+                    var t = doc.data();
+                    container.innerHTML += `
+                        <div style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,183,0,0.3); border-radius:12px; padding:12px; margin-bottom:10px;">
+                            <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                                <b style="color:var(--neon-gold); font-size:0.9rem;">${t.userName || 'User'}</b>
+                                <span style="color:var(--neon-green); font-weight:800; font-size:0.9rem;">₹ ${t.amount}</span>
+                            </div>
+                            <p style="font-size:0.8rem; color:#a09cb0; margin-bottom:4px;">Method: <b>${t.method}</b></p>
+                            <p style="font-size:0.8rem; color:#fff; margin-bottom:10px;">UPI/Details: <b style="color:var(--neon-gold);">${t.details}</b></p>
+                            <button onclick="approveWithdrawal('${doc.id}')" style="padding:6px 12px; font-size:0.75rem; background:var(--neon-green); color:#000; border:none; border-radius:6px; font-weight:800; cursor:pointer;">MARK AS PAID / APPROVE</button>
+                        </div>
+                    `;
+                });
+            });
+        }
+
+        function approveWithdrawal(txId) {
+            if(confirm('Mark this withdrawal request as Paid?')) {
+                db.collection('transactions').doc(txId).update({ status: 'Approved' }).then(function() {
+                    alert('Withdrawal Approved & Marked Paid!');
+                    loadWithdrawRequests();
+                });
+            }
+        }
+
+        function updateAppSettings(e) {
+            e.preventDefault();
+            var appName = document.getElementById('cfg-name').value;
+            var themeColor = document.getElementById('cfg-color').value;
+            var qrCodeUrl = document.getElementById('cfg-qr').value;
+
+            db.collection('settings').doc('app_config').set({
+                appName: appName, themeColor: themeColor, qrCodeUrl: qrCodeUrl, updatedAt: new Date()
+            }, { merge: true }).then(function() {
+                alert('App Settings & QR Code Updated Successfully!');
+            }).catch(function(err) {
+                alert('Error: ' + err.message);
+            });
+        }
+
+        function createMatch(e) {
+            e.preventDefault();
+            var title = document.getElementById('m-title').value;
+            var category = document.getElementById('m-category').value;
+            var maxPlayers = parseInt(document.getElementById('m-max-players').value || 2);
+            var entryFee = parseFloat(document.getElementById('m-fee').value || 0);
+            var prize = parseFloat(document.getElementById('m-prize').value || 0);
+            var perKill = parseFloat(document.getElementById('m-kill').value || 0);
+
+            db.collection('tournaments').add({
+                title: title, 
+                category: category, 
+                maxPlayers: maxPlayers,
+                entryFee: entryFee, 
+                prize: prize, 
+                perKill: perKill, 
+                createdAt: new Date()
+            }).then(function(docRef) {
+                alert('Match Created Successfully! Max Players: ' + maxPlayers);
+                document.getElementById('match-form').reset();
+                loadAdminDashboardStats();
+            }).catch(function(err) {
+                alert('Error: ' + err.message);
+            });
+        }
+
+        function updateLeaderboard(e) {
+            e.preventDefault();
+            var type = document.getElementById('lb-type').value;
+            var rank = parseInt(document.getElementById('lb-rank').value);
+            var playerName = document.getElementById('lb-name').value;
+            var winnings = parseFloat(document.getElementById('lb-win').value);
+
+            db.collection('leaderboard_' + type).doc('rank_' + rank).set({
+                rank: rank, playerName: playerName, winnings: winnings, updatedAt: new Date()
+            }).then(function() {
+                alert('Leaderboard Updated Successfully!');
+                document.getElementById('lb-form').reset();
+            });
+        }
+
+        function showAdminSection(sectionId) {
+            var sections = document.querySelectorAll('.admin-section');
+            for(var i=0; i<sections.length; i++) { sections[i].style.display = 'none'; }
+            var target = document.getElementById(sectionId);
+            if(target) target.style.display = 'block';
+
+            var navItems = document.querySelectorAll('.sidebar-item');
+            for(var j=0; j<navItems.length; j++) { navItems[j].classList.remove('active'); }
+            event.currentTarget.classList.add('active');
+
+            if(window.innerWidth <= 768) { toggleSidebar(); }
+        }
+
+        function toggleSidebar() {
+            var sidebar = document.getElementById('sidebar');
+            sidebar.classList.toggle('open');
+        }
+    </script>
+
+    <style>
+        :root { --bg-dark: #0a080d; --card-bg: rgba(22, 18, 28, 0.95); --neon-red: #ff4655; --neon-gold: #ffb700; --neon-green: #00ff88; }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Rajdhani', sans-serif; }
+        body { background: var(--bg-dark); color: #fff; display: flex; height: 100vh; overflow: hidden; }
+
+        .mobile-topbar { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 55px; background: #120e18; border-bottom: 1px solid rgba(255, 70, 85, 0.3); z-index: 1000; align-items: center; justify-content: space-between; padding: 0 16px; }
+        .menu-toggle-btn { background: none; border: none; color: var(--neon-red); font-size: 1.4rem; cursor: pointer; }
+
+        .sidebar { width: 250px; background: #120e18; border-right: 1px solid rgba(255, 70, 85, 0.2); display: flex; flex-direction: column; padding: 20px 12px; z-index: 999; transition: transform 0.3s ease; }
+        .sidebar-brand { font-family: 'Orbitron'; font-size: 1.1rem; color: var(--neon-red); font-weight: 900; text-align: center; margin-bottom: 25px; }
+        .sidebar-item { padding: 12px 15px; border-radius: 10px; color: #a09cb0; font-family: 'Orbitron'; font-size: 0.8rem; font-weight: 700; cursor: pointer; margin-bottom: 8px; display: flex; align-items: center; gap: 12px; transition: 0.2s; }
+        .sidebar-item:hover, .sidebar-item.active { background: var(--neon-red); color: #fff; box-shadow: 0 0 12px rgba(255, 70, 85, 0.4); }
+
+        .main-content { flex: 1; overflow-y: auto; padding: 30px; background: radial-gradient(circle at 50% 0%, rgba(255, 70, 85, 0.1), transparent 70%); }
+        .admin-section { display: none; }
+        .admin-section.active { display: block; }
+
+        .card { background: var(--card-bg); border: 1px solid var(--neon-red); border-radius: 16px; padding: 22px; margin-bottom: 20px; box-shadow: 0 0 15px rgba(255, 70, 85, 0.15); max-width: 550px; }
+        h2 { font-family: 'Orbitron'; color: var(--neon-red); margin-bottom: 15px; font-size: 1rem; display: flex; align-items: center; gap: 8px; }
+        input, select { width: 100%; padding: 12px; margin: 6px 0 14px; background: #1a1622; border: 1px solid rgba(255,255,255,0.15); color: #fff; border-radius: 10px; outline: none; font-size: 0.95rem; }
+        input:focus { border-color: var(--neon-red); }
+        button { width: 100%; padding: 12px; background: linear-gradient(135deg, var(--neon-red), var(--neon-gold)); border: none; color: #fff; font-family: 'Orbitron'; font-weight: 800; border-radius: 10px; cursor: pointer; font-size: 0.9rem; }
+        
+        .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; margin-bottom: 20px; max-width: 600px; }
+        .stat-card { background: var(--card-bg); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 18px; text-align: center; }
+        .stat-val { font-family: 'Orbitron'; font-size: 1.5rem; font-weight: 800; color: var(--neon-green); margin-top: 6px; }
+
+        @media(max-width: 768px) {
+            body { display: block; overflow: auto; }
+            .mobile-topbar { display: flex; }
+            .sidebar { position: fixed; top: 55px; left: -260px; height: calc(100vh - 55px); width: 250px; box-shadow: 5px 0 20px rgba(0,0,0,0.8); }
+            .sidebar.open { transform: translateX(260px); }
+            .main-content { padding: 75px 15px 20px 15px; }
+            .stats-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- MOBILE TOPBAR -->
+    <div class="mobile-topbar">
+        <button class="menu-toggle-btn" onclick="toggleSidebar()"><i class="fa-solid fa-bars"></i></button>
+        <span style="font-family:'Orbitron'; font-size:0.95rem; color:var(--neon-gold);">ULTRA ADMIN</span>
+        <div style="width:24px;"></div>
+    </div>
+
+    <!-- SIDEBAR NAVIGATION -->
+    <div id="sidebar" class="sidebar">
+        <div class="sidebar-brand"><i class="fa-solid fa-shield-halved"></i> ULTRA ADMIN</div>
+        <div class="sidebar-item active" onclick="showAdminSection('sec-dashboard')"><i class="fa-solid fa-chart-line"></i> Dashboard</div>
+        <div class="sidebar-item" onclick="showAdminSection('sec-withdrawals')"><i class="fa-solid fa-money-bill-transfer"></i> Withdrawals</div>
+        <div class="sidebar-item" onclick="showAdminSection('sec-settings')"><i class="fa-solid fa-gear"></i> App & QR Settings</div>
+        <div class="sidebar-item" onclick="showAdminSection('sec-rooms')"><i class="fa-solid fa-gamepad"></i> Create Rooms</div>
+        <div class="sidebar-item" onclick="showAdminSection('sec-leaderboard')"><i class="fa-solid fa-trophy"></i> Leaderboard</div>
+    </div>
+
+    <!-- MAIN CONTENT CONTAINER -->
+    <div class="main-content">
+
+        <!-- 1. DASHBOARD SECTION -->
+        <div id="sec-dashboard" class="admin-section active">
+            <h1 style="font-family:'Orbitron'; font-size:1.2rem; color:var(--neon-gold); margin-bottom:15px;">LIVE STATISTICS & PROFIT</h1>
+            <div class="stats-grid">
+                <div class="stat-card" style="border-color: var(--neon-green);">
+                    <div style="font-size:0.75rem; color:#a09cb0;">TODAY'S PROFIT</div>
+                    <div id="stat-today-profit" class="stat-val">₹ 0.00</div>
+                </div>
+                <div class="stat-card" style="border-color: var(--neon-gold);">
+                    <div style="font-size:0.75rem; color:#a09cb0;">TOTAL PROFIT</div>
+                    <div id="stat-total-profit" class="stat-val" style="color:var(--neon-gold);">₹ 0.00</div>
+                </div>
+                <div class="stat-card">
+                    <div style="font-size:0.75rem; color:#a09cb0;">TOTAL PLAYERS</div>
+                    <div id="stat-users" class="stat-val" style="color:#fff;">0</div>
+                </div>
+                <div class="stat-card">
+                    <div style="font-size:0.75rem; color:#a09cb0;">MATCHES CREATED</div>
+                    <div id="stat-tournaments" class="stat-val" style="color:#ff4655;">0</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. WITHDRAWALS MANAGEMENT SECTION -->
+        <div id="sec-withdrawals" class="admin-section">
+            <div class="card" style="border-color: var(--neon-gold); max-width: 550px;">
+                <h2 style="color: var(--neon-gold);"><i class="fa-solid fa-money-bill-transfer"></i> PENDING WITHDRAWALS</h2>
+                <p style="font-size:0.75rem; color:#a09cb0; margin-bottom:15px;">In users ko payment bhejne ke baad "Approve" par click karein.</p>
+                <div id="withdraw-requests-container">
+                    Loading requests...
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. APP & QR SETTINGS SECTION -->
+        <div id="sec-settings" class="admin-section">
+            <div class="card" style="border-color: var(--neon-gold);">
+                <h2 style="color: var(--neon-gold);"><i class="fa-solid fa-gear"></i> APP & WALLET QR SETTINGS</h2>
+                <form onsubmit="updateAppSettings(event)">
+                    <label style="font-size:0.85rem; color:#a09cb0;">App Name:</label>
+                    <input type="text" id="cfg-name" required>
+
+                    <label style="font-size:0.85rem; color:#a09cb0;">Theme Accent Color:</label>
+                    <input type="color" id="cfg-color" value="#ff4655" style="height:42px; padding:2px;">
+
+                    <label style="font-size:0.85rem; color:#a09cb0;">Wallet Deposit QR Code Direct Image URL:</label>
+                    <input type="text" id="cfg-qr" placeholder="Paste QR Image Direct URL here" required>
+
+                    <button type="submit" style="background:linear-gradient(135deg, var(--neon-gold), #ff8800); color:#000;">SAVE APP SETTINGS</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- 4. CREATE ROOM SECTION -->
+        <div id="sec-rooms" class="admin-section">
+            <div class="card">
+                <h2><i class="fa-solid fa-gamepad"></i> CREATE TOURNAMENT ROOM</h2>
+                <form id="match-form" onsubmit="createMatch(event)">
+                    <input type="text" id="m-title" placeholder="Match Title (e.g. CS 4v4 Final)" required>
+                    
+                    <select id="m-category" required>
+                        <option value="freetournament">🎁 Free Tournament (0 Entry)</option>
+                        <option value="clashsquad">⚔️ Clash Squad (CS)</option>
+                        <option value="lonewolf">🐺 Lone Wolf</option>
+                        <option value="brkill">🎯 BR Per Kill</option>
+                        <option value="brsurvival">🏆 BR Survival</option>
+                    </select>
+
+                    <label style="font-size:0.85rem; color:#a09cb0;">Max Players Limit (Slots):</label>
+                    <input type="number" id="m-max-players" placeholder="Max Players (e.g. 2 for 1v1, 4 for 2v2, 48 for BR)" value="4" required>
+
+                    <input type="number" id="m-fee" placeholder="Entry Fee (₹)" value="0" required>
+                    <input type="number" id="m-prize" placeholder="Winning Prize (₹)" required>
+                    <input type="number" id="m-kill" placeholder="Per Kill Bonus (₹) [Optional]">
+
+                    <button type="submit">PUBLISH MATCH TO APP</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- 5. LEADERBOARD MANAGER SECTION -->
+        <div id="sec-leaderboard" class="admin-section">
+            <div class="card" style="border-color: var(--neon-green);">
+                <h2 style="color: var(--neon-green);"><i class="fa-solid fa-trophy"></i> LEADERBOARD MANAGER</h2>
+                <form id="lb-form" onsubmit="updateLeaderboard(event)">
+                    <select id="lb-type" required>
+                        <option value="weekly">Weekly Topper</option>
+                        <option value="monthly">Monthly Topper</option>
+                        <option value="yearly">Yearly Topper</option>
+                    </select>
+                    <input type="number" id="lb-rank" placeholder="Rank Number (e.g. 1, 2, 3)" required>
+                    <input type="text" id="lb-name" placeholder="Player Name" required>
+                    <input type="number" id="lb-win" placeholder="Total Winnings (₹)" required>
+                    <button type="submit" style="background:linear-gradient(135deg, var(--neon-green), #00b359); color:#000;">UPDATE LEADERBOARD</button>
+                </form>
+            </div>
+        </div>
+
+    </div>
+
+</body>
+</html>
